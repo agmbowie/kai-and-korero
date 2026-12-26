@@ -11,10 +11,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@600;700;800&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-  :root{color-scheme:light dark;
+  /* Plain light colours for older browsers; newer ones also get dark mode from the block below. */
+  :root{color-scheme:light;
+    --cloth:#fff;--check:rgba(206,38,48,.42);--ink:#2a1416;--card:#fff;--soft:#fff1ee;
+    --muted:#6d5153;--line:#ecd2cf;--off:#a88f8d;--accent:#17657d}
+  @supports (color:light-dark(#fff,#000)){:root{color-scheme:light dark;
     --cloth:light-dark(#fff,#3b0f14);--check:light-dark(rgba(206,38,48,.42),rgba(214,48,58,.26));
     --ink:light-dark(#2a1416,#fbeeea);--card:light-dark(#fff,#24181a);--soft:light-dark(#fff1ee,#33211f);
-    --muted:light-dark(#6d5153,#cdb3b0);--line:light-dark(#ecd2cf,#543838);--accent:#17657d}
+    --muted:light-dark(#6d5153,#cdb3b0);--line:light-dark(#ecd2cf,#543838);--off:light-dark(#a88f8d,#7d6462)}}
   :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
   *{box-sizing:border-box;min-width:0}
   [hidden]{display:none!important}
@@ -57,7 +61,7 @@
   #q{font:700 clamp(1.45rem,5.6vw,2rem)/1.22 Grandstander,Nunito,sans-serif;margin:0;padding:22px 22px 26px;min-height:190px;display:grid;align-content:center}
   #turn:not([hidden])+#q{padding-top:8px}
   #reveal{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 22px;border-top:1px solid var(--line);font-weight:800}
-  #toggle{appearance:none;flex:none;width:58px;height:32px;margin:0;border-radius:99px;background:light-dark(#a88f8d,#7d6462);position:relative;cursor:pointer;transition:background .2s}
+  #toggle{appearance:none;flex:none;width:58px;height:32px;margin:0;border-radius:99px;background:var(--off);position:relative;cursor:pointer;transition:background .2s}
   #toggle::after{content:"";position:absolute;inset:4px auto 4px 4px;width:24px;border-radius:50%;background:#fff;transition:transform .2s}
   #toggle:checked{background:var(--accent)}#toggle:checked::after{transform:translateX(26px)}
   #f{margin:0;padding:16px 22px 20px;background:var(--soft);font-size:1.15rem;font-weight:600}
@@ -96,7 +100,7 @@
   <label class="row"><input type="checkbox" id="little"><span>Only questions that suit little ones</span></label>
   <details><summary>Take turns</summary>
     <input id="names" autocomplete="off" placeholder="Names, separated by commas" aria-label="Names, separated by commas">
-    <p>Each new card goes to the next person. Names stay on this device.</p></details>
+    <p>Next question passes the turn along. Choosing a topic swaps the card but not the person. Names stay on this device.</p></details>
   <details><summary><span>Favourites (<span id="nfav">0</span>)</span></summary><ul id="favs"></ul></details>
   <div id="foot"><button id="reset">Reshuffle all cards</button><a id="print" href="cards.html" hidden>Printable cards</a></div>
 </section>
@@ -113,23 +117,47 @@
 {
 const $ = id => document.getElementById(id);
 const DATA = window.KORERO_QUESTIONS, TOPICS = window.KORERO_TOPICS;
-const ALL = TOPICS.flatMap(t => DATA[t.id].map(c => ({...c, topic:t})));
+const ALL = TOPICS.flatMap(t => (DATA[t.id] || []).map(c => ({...c, topic:t})));
 const find = q => ALL.find(c => c.q === q);
 
 // Progress is saved by question text, so editing the files never muddles it.
 const KEY = "kaiKorero.v1";
-let s = {seen:[], favs:[], names:"", little:false, mode:"random", turn:-1};
+let s = {seen:[], favs:[], names:"", little:false, mode:"random", turn:-1, now:null};   // now = the card on the table, so a refresh brings it back
 try { s = {...s, ...JSON.parse(localStorage.getItem(KEY) || "{}")}; } catch (e) {}
+if (!Array.isArray(s.seen)) s.seen = [];
+if (!Array.isArray(s.favs)) s.favs = [];
+if (typeof s.names !== "string") s.names = "";
+if (!Number.isInteger(s.turn)) s.turn = -1;
+if (!TOPICS.some(t => t.id === s.mode)) s.mode = "random";   // the topic last used may have been renamed
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
 
 let trail = [], pos = -1;   // cards dealt this visit, for Back
 const people = () => s.names.split(",").map(n => n.trim()).filter(Boolean);
 const pool = () => ALL.filter(c => (s.mode === "random" || c.topic.id === s.mode) && (!s.little || c.k));
 
-function deal() {
+const turnNow = () => trail[pos]?.turn ?? s.turn;
+const place = (card, turn) => { trail.push({card, turn, who: people()[turn] || ""}); pos = trail.length - 1; };
+
+// Next question: step forward again after Back, or deal to the next person.
+function next() {
   if (pos < trail.length - 1) { pos++; return show(); }
+  const n = people().length;
+  deal(n ? (turnNow() + 1) % n : -1);
+}
+
+// Swap the card but keep the person, e.g. for a new topic.
+function swap() {
+  const turn = people().length ? Math.max(turnNow(), 0) : -1;
+  trail = trail.slice(0, pos + 1);
+  deal(turn);
+}
+
+function deal(turn) {
   const cards = pool();
-  if (!cards.length) return;
+  if (!cards.length) {      // nothing suits in this topic: fall back to the whole deck
+    if (s.mode === "random") return;
+    s.mode = "random"; return deal(turn);
+  }
   let left = cards.filter(c => !s.seen.includes(c.q));
   if (!left.length) {       // topic finished: start it again
     const done = new Set(cards.map(c => c.q));
@@ -141,16 +169,15 @@ function deal() {
     const ids = [...new Set(left.map(c => c.topic.id))], id = ids[Math.floor(Math.random() * ids.length)];
     left = left.filter(c => c.topic.id === id);
   }
-  const card = left[Math.floor(Math.random() * left.length)], who = people();
+  const card = left[Math.floor(Math.random() * left.length)];
   s.seen.push(card.q);
-  if (who.length) s.turn = (s.turn + 1) % who.length;
-  trail.push({card, who: who[s.turn] || ""});
-  pos = trail.length - 1;
-  save(); show();
+  place(card, turn);
+  show();
 }
 
 function show() {
-  const {card, who} = trail[pos];
+  const {card, who, turn} = trail[pos];
+  s.turn = turn; s.now = {q: card.q, turn}; save();
   document.documentElement.style.setProperty("--accent", card.topic.colour);
   $("cat").textContent = card.topic.name;
   const cards = ALL.filter(c => c.topic === card.topic && (!s.little || c.k));
@@ -167,24 +194,24 @@ function marks() {
   document.querySelectorAll("#cats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.id === s.mode));
   const on = s.favs.includes(trail[pos]?.card.q);
   $("fav").setAttribute("aria-pressed", on); $("fav").textContent = on ? "Saved" : "Save";
-  const favs = s.favs.map(find).filter(Boolean);
+  const favs = s.favs;   // listed by their saved wording, so rewording a question never loses one
   $("nfav").textContent = favs.length;
-  $("favs").replaceChildren(...(favs.length ? favs.map(c => {
+  $("favs").replaceChildren(...(favs.length ? favs.map(fav => {
     const li = document.createElement("li"), t = document.createElement("span"), b = document.createElement("button");
-    t.textContent = c.q; b.textContent = "Remove"; b.setAttribute("aria-label", "Remove: " + c.q);
-    b.onclick = () => { s.favs = s.favs.filter(q => q !== c.q); save(); marks(); };
+    t.textContent = fav; b.textContent = "Remove"; b.setAttribute("aria-label", "Remove: " + fav);
+    b.onclick = () => { s.favs = s.favs.filter(q => q !== fav); save(); marks(); };
     li.append(t, b); return li;
   }) : [Object.assign(document.createElement("li"), {textContent:"Tap Save on a card to keep it here."})]));
 }
 
-const choose = mode => { s.mode = mode; trail = trail.slice(0, pos + 1); deal(); };
+const choose = mode => { s.mode = mode; swap(); };
 TOPICS.forEach(t => {
   const b = document.createElement("button");
   b.textContent = t.name; b.dataset.id = t.id; b.style.background = t.colour;
   b.onclick = () => choose(t.id); $("cats").append(b);
 });
 $("random").onclick = () => choose("random");
-$("next").onclick = deal;
+$("next").onclick = next;
 $("back").onclick = () => { if (pos > 0) { pos--; show(); } };
 $("toggle").onchange = e => { $("f").hidden = !e.target.checked; };
 $("fav").onclick = () => {
@@ -193,17 +220,31 @@ $("fav").onclick = () => {
   save(); marks();
 };
 $("little").checked = s.little;
-$("little").onchange = e => { s.little = e.target.checked; trail = trail.slice(0, pos + 1); if (s.little && !trail[pos].card.k) deal(); else { save(); show(); } };
-$("names").value = s.names;
-$("names").oninput = e => { s.names = e.target.value; s.turn = -1; save(); };
-$("names").onchange = () => {  // give the card on the table to the first person
-  const who = people(); if (!who.length) { trail[pos].who = ""; return show(); }
-  s.turn = 0; trail = trail.slice(0, pos + 1); trail[pos].who = who[0]; save(); show();
+$("little").onchange = e => {
+  s.little = e.target.checked;
+  if (!s.little) return show();
+  const {card, turn} = trail[pos];
+  trail = trail.slice(0, pos + 1).filter(t => t.card.k);   // so Back only finds cards that suit
+  pos = trail.length - 1;
+  if (card.k) show(); else deal(turn);
 };
-$("reset").onclick = () => { s.seen = []; trail = []; pos = -1; deal(); scrollTo({top:0}); };
+$("names").value = s.names;
+$("names").oninput = e => { s.names = e.target.value; save(); };
+$("names").onchange = () => {  // give the card on the table to the first person
+  const who = people();
+  trail = trail.slice(0, pos + 1);
+  Object.assign(trail[pos], {turn: who.length ? 0 : -1, who: who[0] || ""});
+  show();
+};
+$("reset").onclick = () => {
+  if (!confirm("Reshuffle all cards? This clears the record of which ones you've seen. Names and favourites stay.")) return;
+  const turn = turnNow();
+  s.seen = []; trail = []; pos = -1; deal(turn); scrollTo({top:0});
+};
 $("total").textContent = ALL.length;
 $("print").hidden = window.self !== window.top;
-deal();
+const table = s.now && find(s.now.q);
+if (table && (!s.little || table.k)) { place(table, Number.isInteger(s.now.turn) ? s.now.turn : -1); show(); } else next();
 }
 </script>
 </body>

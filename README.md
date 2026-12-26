@@ -34,7 +34,7 @@ Open a file in `questions` on GitHub, press the pencil icon and edit. Each quest
 - `f` is the follow-up behind the "Dig deeper" switch.
 - `k:1` marks a question that suits younger children. Leave it out if it doesn't.
 
-Keep the comma between lines. If your text needs a double quotation mark, type `\"`. The app counts the questions for you.
+Keep the comma between lines. If your text needs a double quotation mark, type `\"`. The app counts the questions for you. A reworded question counts as unseen; anyone who saved it keeps the old wording in Favourites until they remove it.
 
 ## Privacy
 
