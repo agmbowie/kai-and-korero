@@ -19,6 +19,7 @@ On a phone, use the browser's **Add to Home Screen** option so that it is handy 
 | `index.html` | The app |
 | `cards.html` | The whole deck as printable cards, 12 to an A4 page |
 | `topics.js` | Topic names and colours |
+| `favicon.svg`, `favicon.ico`, `apple-touch-icon.png` | The app icon for browser tabs and phone home screens |
 | `questions/` | One file of questions for each topic |
 
 ## Add or change questions
